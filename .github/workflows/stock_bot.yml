@@ -1,0 +1,65 @@
+name: Stock Bot
+
+on:
+  schedule:
+    # ── Intraday (trong giờ giao dịch) ──────────────────────────────
+    # 09:15 ICT = 02:15 UTC  → mở cửa
+    - cron: "15 2 * * 1-5"
+    # 11:00 ICT = 04:00 UTC  → giữa phiên sáng
+    - cron: "0 4 * * 1-5"
+    # 13:15 ICT = 06:15 UTC  → mở cửa phiên chiều
+    - cron: "15 6 * * 1-5"
+    # 14:30 ICT = 07:30 UTC  → giữa phiên chiều
+    - cron: "30 7 * * 1-5"
+    # 15:05 ICT = 08:05 UTC  → sau đóng cửa (tổng kết ngày)
+    - cron: "5 8 * * 1-5"
+
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Chế độ chạy: signal (phân tích kỹ thuật) | intraday (dòng tiền)"
+        required: false
+        default: "both"
+      watchlist:
+        description: "Danh sách mã (VD: VNM,HPG,FPT)"
+        required: false
+        default: ""
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Cài dependencies
+        run: pip install -r requirements.txt
+
+      - name: Chạy phân tích kỹ thuật (signal)
+        if: >
+          github.event_name == 'schedule' ||
+          github.event.inputs.mode == 'signal' ||
+          github.event.inputs.mode == 'both' ||
+          github.event.inputs.mode == ''
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID:   ${{ secrets.TELEGRAM_CHAT_ID }}
+          WATCHLIST: ${{ github.event.inputs.watchlist || vars.WATCHLIST || 'VNM,HPG,VIC,VHM,FPT,MWG,TCB,VCB,BID,CTG' }}
+        run: python stock_analyzer.py
+
+      - name: Chạy intraday dòng tiền (VNDirect)
+        if: >
+          github.event_name == 'schedule' ||
+          github.event.inputs.mode == 'intraday' ||
+          github.event.inputs.mode == 'both' ||
+          github.event.inputs.mode == ''
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID:   ${{ secrets.TELEGRAM_CHAT_ID }}
+          WATCHLIST: ${{ github.event.inputs.watchlist || vars.WATCHLIST || 'VNM,HPG,VIC,VHM,FPT,MWG,TCB,VCB,BID,CTG' }}
+        run: python intraday_vndirect.py
